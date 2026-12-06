@@ -19,6 +19,7 @@ const GAPS = [
 ];
 
 const json = (d, s = 200) => new Response(JSON.stringify(d, null, 2), { status: s, headers: { "content-type": "application/json; charset=utf-8" } });
+export const shortVersion = (v) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 7) : "dev");
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 function page(env) {
@@ -40,13 +41,14 @@ h2{font-size:18px;color:var(--navy);margin:28px 0 10px}.gaps li{display:flex;gap
 footer{color:var(--muted);font-size:13px;margin-top:24px}code{background:#eef3f5;padding:1px 5px;border-radius:4px}
 </style></head><body><header><h1>Factory line</h1><p>spec in KnowIQ → build with Claude → deploy with FleetIQ → publish in the portal → customers subscribe → feedback back into KnowIQ</p><div class="meter"><i></i></div><p>${done} of ${STAGES.length} stages proven by this app's own run</p></header>
 <main><ol>${rows}</ol><h2>Gaps to close, in order</h2><ol class="gaps">${gaps}</ol>
-<footer>linecheck v${esc(env.VERSION || "0.1.0")} on ${esc(env.RUNTIME || "workers")} · JSON at <code>/api/stages</code> and <code>/api/gaps</code> · health at <code>/api/health</code></footer></main></body></html>`;
+<footer><p id="version-status">linecheck · version ${esc(shortVersion(env.VERSION))}</p>linecheck v${esc(env.VERSION || "0.1.0")} on ${esc(env.RUNTIME || "workers")} · JSON at <code>/api/stages</code> and <code>/api/gaps</code> · health at <code>/api/health</code></footer></main></body></html>`;
 }
 
 export default {
   async fetch(req, env) {
     const { pathname } = new URL(req.url);
     if (pathname === "/api/health") return json({ ok: true, app: "linecheck", version: env.VERSION || "0.1.0", runtime: env.RUNTIME || "workers" });
+    if (pathname === "/api/version") return new Response(JSON.stringify({ app: "linecheck", version: shortVersion(env.VERSION) }), { status: 200, headers: { "content-type": "application/json" } });
     if (pathname === "/api/stages") return json(STAGES);
     if (pathname === "/api/gaps") return json(GAPS);
     if (pathname === "/" || pathname === "/index.html") return new Response(page(env), { headers: { "content-type": "text/html; charset=utf-8" } });
