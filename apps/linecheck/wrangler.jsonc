@@ -1,0 +1,7 @@
+// linecheck — the first app through the factory line. Plain Worker, no dependencies.
+{
+  "name": "linecheck",
+  "main": "worker.js",
+  "compatibility_date": "2026-06-01",
+  "vars": { "RUNTIME": "celld", "VERSION": "0.1.0" }
+}
