@@ -38,7 +38,7 @@ h3{margin:0;font-size:16px}h3 em{font-style:normal;font-weight:500;color:var(--t
 .done .pill{background:#e3f3ea;color:var(--ok)}.partial .pill,.pill.partial{background:#fbf0d9;color:var(--warn)}.gap .pill,.pill.gap{background:#f7e3e0;color:var(--bad)}
 h2{font-size:18px;color:var(--navy);margin:28px 0 10px}.gaps li{display:flex;gap:12px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin-bottom:6px}.gaps li span{font-weight:700;color:var(--teal);width:18px}.gaps li .pill{margin-left:auto}
 footer{color:var(--muted);font-size:13px;margin-top:24px}code{background:#eef3f5;padding:1px 5px;border-radius:4px}
-</style></head><body><header><h1>Factory line</h1><p>spec in KnowIQ → build with Claude → deploy with FleetIQ → publish in the portal → customers subscribe → feedback back into KnowIQ</p><div class="meter"><i></i></div><p>${done} of ${STAGES.length} stages proven by this app's own run</p></header>
+</style></head><body><header><h1>Factory line</h1><p class="note">PR preview test</p><p>spec in KnowIQ → build with Claude → deploy with FleetIQ → publish in the portal → customers subscribe → feedback back into KnowIQ</p><div class="meter"><i></i></div><p>${done} of ${STAGES.length} stages proven by this app's own run</p></header>
 <main><ol>${rows}</ol><h2>Gaps to close, in order</h2><ol class="gaps">${gaps}</ol>
 <footer>linecheck v${esc(env.VERSION || "0.1.0")} on ${esc(env.RUNTIME || "workers")} · JSON at <code>/api/stages</code> and <code>/api/gaps</code> · health at <code>/api/health</code></footer></main></body></html>`;
 }
