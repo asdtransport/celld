@@ -40,7 +40,7 @@ h2{font-size:18px;color:var(--navy);margin:28px 0 10px}.gaps li{display:flex;gap
 footer{color:var(--muted);font-size:13px;margin-top:24px}code{background:#eef3f5;padding:1px 5px;border-radius:4px}
 </style></head><body><header><h1>Factory line</h1><p>spec in KnowIQ → build with Claude → deploy with FleetIQ → publish in the portal → customers subscribe → feedback back into KnowIQ</p><div class="meter"><i></i></div><p>${done} of ${STAGES.length} stages proven by this app's own run</p></header>
 <main><ol>${rows}</ol><h2>Gaps to close, in order</h2><ol class="gaps">${gaps}</ol>
-<footer>linecheck v${esc(env.VERSION || "0.1.0")} on ${esc(env.RUNTIME || "workers")} · JSON at <code>/api/stages</code> and <code>/api/gaps</code> · health at <code>/api/health</code></footer></main></body></html>`;
+<footer>linecheck v${esc(env.VERSION || "0.1.0")} on ${esc(env.RUNTIME || "workers")} · Built by the factory builder · JSON at <code>/api/stages</code> and <code>/api/gaps</code> · health at <code>/api/health</code></footer></main></body></html>`;
 }
 
 export default {
