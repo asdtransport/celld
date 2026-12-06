@@ -27,6 +27,26 @@ describe("/api/version", () => {
   });
 });
 
+describe("GIT_COMMIT_SHORT precedence", () => {
+  test("(a) GIT_COMMIT_SHORT wins in JSON and footer", async () => {
+    const env = { GIT_COMMIT_SHORT: "abcdef1", GIT_COMMIT: "abcdef1" + "0".repeat(33), VERSION: "0.1.0" };
+    const res = await get("/api/version", env);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("application/json");
+    expect(await res.text()).toBe('{"app":"linecheck","version":"abcdef1"}');
+    expect(await (await get("/", env)).text()).toContain("linecheck · version abcdef1");
+  });
+  test("(b) unset GIT_COMMIT_SHORT falls back to first 7 of VERSION", async () => {
+    const body = await (await get("/api/version", { VERSION: SHA })).json();
+    expect(body.version).toBe("0123456");
+    expect(await (await get("/", { VERSION: SHA, GIT_COMMIT_SHORT: "" })).text()).toContain("linecheck · version 0123456");
+  });
+  test("(c) both unset -> dev", async () => {
+    expect((await (await get("/api/version", {})).json()).version).toBe("dev");
+    expect(await (await get("/", {})).text()).toContain("linecheck · version dev");
+  });
+});
+
 test("footer shows version status line", async () => {
   const html = await (await get("/", { VERSION: SHA })).text();
   expect(html).toContain("linecheck · version 0123456");
