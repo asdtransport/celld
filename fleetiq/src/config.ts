@@ -56,6 +56,9 @@ export const config = {
   // Apps are served as <name>.<appDomain> (preview deploys get routes there). Defaults to the
   // console's host without its "console." prefix.
   appDomain: env("APP_DOMAIN", "") || (() => { try { return new URL(env("CONSOLE_URL", "")).hostname.replace(/^console\./, ""); } catch { return ""; } })(),
+  // Pull request previews are served at <app>-pr-<n>.<previewDomain> (per app on its Git source,
+  // else PREVIEW_DOMAIN, else APP_DOMAIN). Its wildcard DNS must point at the edge.
+  previewDomain: env("PREVIEW_DOMAIN", "").replace(/^\.+|\.+$/g, "").toLowerCase(),
 };
 
 export function bucketName(): string {

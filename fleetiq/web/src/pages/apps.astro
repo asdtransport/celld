@@ -41,7 +41,9 @@ import Drawer from "../components/Drawer.astro";
       el.innerHTML = apps.length ? `<table class="data"><thead><tr>
           <th>Application</th><th>Version</th><th class="num">Live nodes</th><th>Nodes run by</th><th>Last deployment</th></tr></thead><tbody>${
         apps.map((a) => `<tr>
-          <td class="main-cell"><a href="/app?name=${encodeURIComponent(a.name)}">${esc(a.name)}</a>${a.description ? `<span class="sub">${esc(a.description)}</span>` : ""}</td>
+          <td class="main-cell"><a href="/app?name=${encodeURIComponent(a.name)}">${esc(a.name)}</a>${a.preview ? ` <span class="tag">Preview</span>` : ""}${a.preview
+            ? `<span class="sub">Preview of <a href="/app?name=${encodeURIComponent(a.preview.of)}">${esc(a.preview.of)}</a>${a.preview.kind === "pr" ? `, ${a.preview.pullUrl ? `<a href="${esc(a.preview.pullUrl)}" target="_blank" rel="noopener">PR #${esc(a.preview.pr)}</a>` : `PR #${esc(a.preview.pr)}`}${a.preview.commit ? ` at <code>${esc(String(a.preview.commit).slice(0, 7))}</code>` : ""}` : ""}${a.preview.url ? ` · <a href="${esc(a.preview.url)}" target="_blank" rel="noopener">${esc(a.preview.url.replace("https://", ""))}</a>` : ""}</span>`
+            : a.description ? `<span class="sub">${esc(a.description)}</span>` : ""}</td>
           <td>${a.version ? `<code>${esc(a.version)}</code>` : `<span class="status off">Not deployed</span>`}</td>
           <td class="num"><span class="status ${a.liveNodes === 0 ? (a.version ? "bad" : "off") : a.managed && a.liveNodes < a.desiredNodes ? "warn" : "ok"}">${a.managed ? `${a.liveNodes} of ${a.desiredNodes}` : `${a.liveNodes} live`}</span></td>
           <td>${a.managed ? `<span class="tag teal">FleetIQ</span>` : `<span class="tag">External</span>`}</td>

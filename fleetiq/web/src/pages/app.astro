@@ -119,6 +119,11 @@ import Drawer from "../components/Drawer.astro";
         <small>A fine-grained token for this repo: Contents read (private repos), Webhooks and Commit statuses read/write (to register the webhook and report builds). Leave empty to keep the saved one.</small></label>
       <label class="check"><input type="checkbox" name="checks" checked /><span>Run the type check and tests while building<small>The deploy stops if they fail.</small></span></label>
       <label class="check"><input type="checkbox" name="autoDeploy" /><span>Deploy on every push<small>Add the webhook shown on this page to the GitHub repo.</small></span></label>
+      <label class="check"><input type="checkbox" name="previews" /><span>Pull request previews<small>Each open PR gets its own copy at <code>&lt;app&gt;-pr-&lt;n&gt;.&lt;domain&gt;</code> and a comment with the link; it goes away when the PR closes. The token also needs Pull requests read/write.</small></span></label>
+      <label class="field"><span>Preview domain</span><input type="text" name="previewDomain" spellcheck="false" placeholder="(server default)" />
+        <small>Its wildcard DNS (<code>*.domain</code>) must point at the edge. Empty = the server's <code>PREVIEW_DOMAIN</code>.</small></label>
+      <label class="field"><span>Nodes per preview</span><input type="number" name="previewNodes" min="1" max="3" value="1" /></label>
+      <label class="check"><input type="checkbox" name="previewForks" /><span>Also preview PRs from forks<small>Off by default: a fork's code would build and run on this server.</small></span></label>
     </form>
   </Drawer>
 
@@ -152,6 +157,12 @@ import Drawer from "../components/Drawer.astro";
       $("#title").textContent = app.name;
       const sub = $("#subtitle"); sub.classList.remove("skeleton");
       sub.textContent = fleet.version ? `Live version ${fleet.version}. ${app.description ?? ""}` : `Not deployed yet. ${app.description ?? "Upload a project to create the first version."}`;
+      if (app.preview) {
+        const p = app.preview; const extra = document.createElement("span");
+        sub.textContent = fleet.version ? `Live version ${fleet.version}.` : "Not deployed yet.";
+        extra.innerHTML = ` <span class="tag">Preview</span> of <a href="/app?name=${encodeURIComponent(p.of)}">${esc(p.of)}</a>${p.kind === "pr" ? ` for ${p.pullUrl ? `<a href="${esc(p.pullUrl)}" target="_blank" rel="noopener">PR #${esc(p.pr)}</a>` : `PR #${esc(p.pr)}`} (${esc(p.status)})` : ""}.`;
+        sub.appendChild(extra);
+      }
       $("#scale-btn").hidden = !app.managed;
       (document.querySelector('#scale-form input[name="nodes"]') as HTMLInputElement).value = String(app.desiredNodes);
       $("#deploy-name-note").innerHTML = `The project’s wrangler <code>name</code> must be <code>${esc(app.name)}</code>.`;
@@ -252,7 +263,8 @@ import Drawer from "../components/Drawer.astro";
         <dt>Builds</dt><dd><code>${esc(source.ref)}</code>${source.path ? `, folder <code>${esc(source.path)}</code>` : ""}${source.checks ? "" : " (checks skipped)"}</dd>
         <dt>Last built commit</dt><dd>${source.lastCommit ? `<code>${esc(source.lastCommit.slice(0, 12))}</code>` : "None yet"}</dd>
         <dt>Deploy on push</dt><dd>${source.autoDeploy ? `<span class="status ok">On</span>` : `<span class="status off">Off</span>`}</dd>
-        ${source.webhookSecret ? `<dt>GitHub webhook</dt><dd>Payload URL <code>${esc(source.webhookUrl)}</code>, content type <code>application/json</code>, secret <code class="copyable" id="wh-secret" title="Click to copy">${esc(source.webhookSecret)}</code>, just the push event.</dd>` : ""}
+        <dt>PR previews</dt><dd>${source.previews ? `<span class="status ok">On</span> at <code>${esc(name)}-pr-&lt;n&gt;.${esc(source.previewDomainEffective ?? "(no domain set)")}</code>, ${esc(source.previewNodes)} node${source.previewNodes === 1 ? "" : "s"}${source.previewForks ? ", forks allowed" : ", same-repo PRs only"}` : `<span class="status off">Off</span>`}</dd>
+        ${source.webhookSecret ? `<dt>GitHub webhook</dt><dd>Payload URL <code>${esc(source.webhookUrl)}</code>, content type <code>application/json</code>, secret <code class="copyable" id="wh-secret" title="Click to copy">${esc(source.webhookSecret)}</code>, the push and pull_request events.</dd>` : ""}
         <dt>Commit checks</dt><dd>${source.hasToken ? "Each build is reported on the commit in GitHub as <code>fleetiq/" + esc(name) + "</code>." : "Add a GitHub token to report each build on its commit and register the webhook for you."}</dd>
       </dl>
       ${source.hasToken ? `<div class="secret-actions" style="margin-top:12px;align-items:center"><span id="wh-state" class="sub">Checking the webhook on GitHub…</span><button class="btn sm" type="button" data-operator id="wh-register" hidden>Register webhook on GitHub</button></div>` : ""}`;
@@ -276,12 +288,17 @@ import Drawer from "../components/Drawer.astro";
       (f.elements.namedItem("path") as HTMLInputElement).value = source.path;
       (f.elements.namedItem("checks") as HTMLInputElement).checked = source.checks;
       (f.elements.namedItem("autoDeploy") as HTMLInputElement).checked = source.autoDeploy;
+      (f.elements.namedItem("previews") as HTMLInputElement).checked = source.previews;
+      (f.elements.namedItem("previewDomain") as HTMLInputElement).value = source.previewDomain ?? "";
+      (f.elements.namedItem("previewNodes") as HTMLInputElement).value = String(source.previewNodes ?? 1);
+      (f.elements.namedItem("previewForks") as HTMLInputElement).checked = source.previewForks;
     } catch (e) { errorPanel(el, e, loadSource); }
   }
   $<HTMLFormElement>("#git-form").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const f = new FormData(ev.target as HTMLFormElement);
-    const body: any = { repo: String(f.get("repo")).trim(), ref: String(f.get("ref") || "main").trim(), path: String(f.get("path") || "").trim(), checks: f.get("checks") === "on", autoDeploy: f.get("autoDeploy") === "on" };
+    const body: any = { repo: String(f.get("repo")).trim(), ref: String(f.get("ref") || "main").trim(), path: String(f.get("path") || "").trim(), checks: f.get("checks") === "on", autoDeploy: f.get("autoDeploy") === "on",
+      previews: f.get("previews") === "on", previewDomain: String(f.get("previewDomain") || "").trim(), previewNodes: Number(f.get("previewNodes") || 1), previewForks: f.get("previewForks") === "on" };
     if (f.get("token")) body.token = String(f.get("token"));
     let saved: any = null;
     if (await act(document.querySelector('button[form="git-form"]'), async () => { saved = await api(`/api/apps/${encodeURIComponent(name)}/source`, { method: "PUT", json: body }); }, "Source saved")) {
@@ -423,13 +440,22 @@ import Drawer from "../components/Drawer.astro";
     const el = $("#previews");
     try {
       const ps = await api<any[]>(`/api/apps/${encodeURIComponent(name)}/previews`);
-      el.innerHTML = ps.length ? `<table class="data"><tbody>${ps.map((p) => `<tr><td class="main-cell"><a href="/app?name=${encodeURIComponent(p.app)}">${esc(p.app)}</a>${p.url ? `<span class="sub"><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.url.replace("https://", ""))}</a></span>` : ""}</td>
-        <td style="white-space:nowrap">${esc(ago(p.createdAt))}</td><td class="row-actions"><button class="btn sm danger" type="button" data-operator data-rm="${esc(p.app)}">Remove</button></td></tr>`).join("")}</tbody></table>`
-        : `<div class="empty">No previews. <code>fleetiq deploy</code> (without <code>--prod</code>) makes one at its own address, with its own empty data.</div>`;
+      const prStatus: Record<string, string> = { building: "warn", ready: "ok", failed: "bad", closed: "off" };
+      el.innerHTML = ps.length ? `<table class="data"><tbody>${ps.map((p) => `<tr><td class="main-cell"><a href="/app?name=${encodeURIComponent(p.app)}">${esc(p.app)}</a>${p.kind === "pr" ? ` <span class="tag teal">PR #${esc(p.pr)}</span>` : ` <span class="tag">CLI</span>`}${p.url ? `<span class="sub"><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.url.replace("https://", ""))}</a></span>` : ""}${p.kind === "pr" ? `<span class="sub">${p.pullUrl ? `<a href="${esc(p.pullUrl)}" target="_blank" rel="noopener">${esc(p.title || `PR #${p.pr}`)}</a>` : esc(p.title || "")}${p.author ? ` by ${esc(p.author)}` : ""}${p.commit ? ` · <code>${esc(String(p.commit).slice(0, 7))}</code>` : ""}${p.headRef ? ` on <code>${esc(p.headRef)}</code>` : ""}</span>` : ""}</td>
+        <td style="white-space:nowrap">${p.kind === "pr" ? `<span class="status ${prStatus[p.status] ?? "off"}">${esc(p.status)}</span>` : esc(ago(p.createdAt))}</td>
+        <td class="row-actions">${p.kind === "pr" ? `<button class="btn sm" type="button" data-operator data-redeploy="${esc(p.pr)}">Redeploy</button> <button class="btn sm danger" type="button" data-operator data-rmpr="${esc(p.pr)}">Remove</button>` : `<button class="btn sm danger" type="button" data-operator data-rm="${esc(p.app)}">Remove</button>`}</td></tr>`).join("")}</tbody></table>`
+        : `<div class="empty">No previews. <code>fleetiq deploy</code> (without <code>--prod</code>) makes one at its own address, with its own empty data. Turn on pull request previews in the Git source to get one per PR.</div>`;
       el.querySelectorAll<HTMLButtonElement>("[data-rm]").forEach((b) => b.addEventListener("click", async () => {
         const alias = b.dataset.rm!.slice(name.length + 1);
         if (!(await confirmAction({ title: `Remove ${b.dataset.rm}?`, text: "Its nodes stop and its address goes away. Its data stays in the bucket.", ok: "Remove preview" }))) return;
         if (await act(b, () => api(`/api/apps/${encodeURIComponent(name)}/preview?alias=${encodeURIComponent(alias)}`, { method: "DELETE" }), "Preview removed")) loadPreviews();
+      }));
+      el.querySelectorAll<HTMLButtonElement>("[data-rmpr]").forEach((b) => b.addEventListener("click", async () => {
+        if (!(await confirmAction({ title: `Remove the preview for PR #${b.dataset.rmpr}?`, text: "Its nodes stop, its address goes away and the PR comment says so. Its data stays in the bucket. A new push to the PR brings it back.", ok: "Remove preview" }))) return;
+        if (await act(b, () => api(`/api/apps/${encodeURIComponent(name)}/previews/${encodeURIComponent(b.dataset.rmpr!)}`, { method: "DELETE" }), "Preview removed")) loadPreviews();
+      }));
+      el.querySelectorAll<HTMLButtonElement>("[data-redeploy]").forEach((b) => b.addEventListener("click", async () => {
+        if (await act(b, () => api(`/api/apps/${encodeURIComponent(name)}/previews/${encodeURIComponent(b.dataset.redeploy!)}/redeploy`, { method: "POST" }), `Building PR #${b.dataset.redeploy}`)) loadPreviews();
       }));
       gateOperatorControls(el);
     } catch (e) { errorPanel(el, e, loadPreviews); }

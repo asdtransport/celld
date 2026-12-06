@@ -9,6 +9,7 @@ import * as repo from "../lib/repo";
 import { deployUpload, rollback } from "../services/deploy";
 import { fleetOf, scaleNodes } from "../services/fleet";
 import { syncLb } from "../services/network";
+import { previewLabel } from "../services/previews";
 import { audited, failure, requireApp } from "./util";
 
 export function appRoutes(api: Hono) {
@@ -17,7 +18,7 @@ export function appRoutes(api: Hono) {
     const rows = await Promise.all(repo.listApps().map(async (a) => {
       const f = await fleetOf(a, { containers }).catch(() => null);
       const last = repo.listDeployments(a.name, 1)[0] ?? null;
-      return { ...a, managed: !!a.managed, version: f?.version ?? null, liveNodes: f?.live ?? 0, totalNodes: f?.nodes.length ?? 0, lastDeployment: last };
+      return { ...a, managed: !!a.managed, version: f?.version ?? null, liveNodes: f?.live ?? 0, totalNodes: f?.nodes.length ?? 0, lastDeployment: last, preview: previewLabel(a) };
     }));
     return c.json(rows);
   });
@@ -38,7 +39,7 @@ export function appRoutes(api: Hono) {
     try {
       const fleet = await fleetOf(app, { withState: true });
       const m = fleet.version ? await bucket.manifest(app.prefix, fleet.script, fleet.version) : null;
-      return c.json({ app: { ...app, managed: !!app.managed }, fleet, bindings: bucket.bindingsOf(m), routes: repo.listRoutes().filter((r) => r.app === app.name) });
+      return c.json({ app: { ...app, managed: !!app.managed, preview: previewLabel(app) }, fleet, bindings: bucket.bindingsOf(m), routes: repo.listRoutes().filter((r) => r.app === app.name) });
     } catch (e) { return failure(c, e); }
   });
 

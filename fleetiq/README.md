@@ -18,6 +18,7 @@ in `web/dist`; the server contains no hand-written HTML.
 | Data | KV, D1, Queues, R2, Durable Object instances through the `celld` CLI |
 | Containers | Status, restart and logs for the stack's compose projects and managed nodes |
 | Activity | Who did what, including refused and failed attempts |
+| PR previews | Every open pull request gets its own app `<app>-pr-<n>` at `<app>-pr-<n>.<PREVIEW_DOMAIN>`, a PR comment with the link and status, and is removed on close or merge ([docs/previews](docs/src/content/docs/previews.md)) |
 
 ## Run it
 
@@ -53,6 +54,7 @@ cd web && bun run dev        # console on :4321, API on :8787
 | `AUTH_PUBLIC_KEY_B64` / `AUTH_JWKS_URL` | edge signing key (from `keygen.sh`) or JWKS |
 | `VIEWER_ROLES`, `OPERATOR_ROLES` | role claims for read-only vs change access |
 | `DEFAULT_APP` | adopt this app and route `*` to it on first run |
+| `PREVIEW_DOMAIN` | domain for pull request previews (`<app>-pr-<n>.<domain>`; needs `*.<domain>` DNS at the edge). Default `APP_DOMAIN` |
 
 ## Security model
 

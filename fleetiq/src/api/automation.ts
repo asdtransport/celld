@@ -10,7 +10,8 @@ import { fleetOf, scaleNodes } from "../services/fleet";
 import { syncLb } from "../services/network";
 import { GithubError, commitStatus, ensureWebhook, webhookStatus } from "../services/github";
 import { startUpdate, updateStatus, versionInfo } from "../services/update";
-import { SourceError, fetchSource, validRepo, verifyGithubSignature } from "../services/source";
+import { PreviewError, closePreview, handlePullRequestEvent, previewDomainOf, previewsOf, redeployPreview } from "../services/previews";
+import { SourceError, fetchSource, isGithubRepo, validRepo, verifyGithubSignature } from "../services/source";
 import { failure, requireApp } from "./util";
 
 const TokenCreate = z.object({
@@ -25,6 +26,11 @@ const SourcePut = z.object({
   token: z.string().max(400).optional(),          // omitted = keep; "" = clear
   autoDeploy: z.boolean().default(false),
   checks: z.boolean().default(true),
+  // Pull request previews. Omitted = keep the current setting.
+  previews: z.boolean().optional(),
+  previewDomain: z.string().trim().toLowerCase().max(200).regex(/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$|^$/, "a domain such as example.com (empty = the server default)").optional(),
+  previewNodes: z.number().int().min(1).max(3).optional(),
+  previewForks: z.boolean().optional(),
 });
 const GitDeploy = z.object({
   ref: z.string().trim().min(1).max(200).optional(),
@@ -44,7 +50,10 @@ const reporter = (base: string, app: string, src: { repo: string; token: string 
 const sourceView = (c: Context, app: string) => {
   const s = repo.getSource(app); if (!s) return null;
   const { token, ...rest } = s;
-  return { ...rest, hasToken: !!token, autoDeploy: !!s.autoDeploy, checks: !!s.checks, webhookUrl: `${consoleUrl(c)}/hooks/github/${app}` };
+  return {
+    ...rest, hasToken: !!token, autoDeploy: !!s.autoDeploy, checks: !!s.checks, webhookUrl: `${consoleUrl(c)}/hooks/github/${app}`,
+    previews: !!s.previews, previewForks: !!s.previewForks, previewDomainEffective: previewDomainOf(s) || null,
+  };
 };
 
 // Wait for a running deployment (API callers that prefer one blocking call). Capped by `maxMs`.
@@ -91,12 +100,18 @@ export function automationRoutes(api: Hono) {
     const b = SourcePut.parse(await c.req.json());
     const prev = repo.getSource(app.name);
     const token = b.token === undefined ? prev?.token ?? null : b.token || null;
-    repo.putSource({ app: app.name, repo: b.repo, ref: b.ref, path: b.path.replace(/^\/+|\/+$/g, ""), token, autoDeploy: b.autoDeploy ? 1 : 0, checks: b.checks ? 1 : 0, webhookSecret: prev?.webhookSecret ?? randomSecret() });
-    repo.writeAudit({ actor: actorOf(c), action: "source.set", target: app.name, outcome: "ok", detail: `${b.repo}@${b.ref}${b.path ? ` /${b.path}` : ""}${b.autoDeploy ? ", deploy on push" : ""}` });
-    // With deploy-on-push and a token, register the webhook on GitHub right away.
-    let webhook: unknown = null;
+    const previews = b.previews ?? !!prev?.previews;
+    if (previews && !isGithubRepo(b.repo)) return c.json({ error: "pull request previews need a GitHub repo (owner/name)" }, 400);
+    repo.putSource({
+      app: app.name, repo: b.repo, ref: b.ref, path: b.path.replace(/^\/+|\/+$/g, ""), token, autoDeploy: b.autoDeploy ? 1 : 0, checks: b.checks ? 1 : 0, webhookSecret: prev?.webhookSecret ?? randomSecret(),
+      previews: previews ? 1 : 0, previewDomain: b.previewDomain === undefined ? prev?.previewDomain ?? null : b.previewDomain || null,
+      previewNodes: b.previewNodes ?? prev?.previewNodes ?? 1, previewForks: (b.previewForks ?? !!prev?.previewForks) ? 1 : 0,
+    });
     const saved = repo.getSource(app.name)!;
-    if (b.autoDeploy && (saved.token || config.githubToken)) {
+    repo.writeAudit({ actor: actorOf(c), action: "source.set", target: app.name, outcome: "ok", detail: `${b.repo}@${b.ref}${b.path ? ` /${b.path}` : ""}${b.autoDeploy ? ", deploy on push" : ""}${saved.previews ? `, PR previews (${saved.previewNodes} node${saved.previewNodes === 1 ? "" : "s"}${saved.previewForks ? ", forks allowed" : ""})` : ""}` });
+    // With deploy-on-push or previews and a token, register the webhook on GitHub right away.
+    let webhook: unknown = null;
+    if ((b.autoDeploy || saved.previews) && (saved.token || config.githubToken)) {
       const v = sourceView(c, app.name)!;
       webhook = await ensureWebhook(saved, v.webhookUrl, saved.webhookSecret).then((r) => ({ ok: true, ...r })).catch((e) => ({ ok: false, error: e.message }));
     }
@@ -195,7 +210,7 @@ export function automationRoutes(api: Hono) {
       return { name: a.name, managed: !!a.managed, desiredNodes: a.desiredNodes, liveNodes: f?.live ?? 0, version: f?.version ?? null, deploying: deploying(a.name), source: repo.getSource(a.name)?.repo ?? null, routes: repo.listRoutes().filter((r) => r.app === a.name).map((r) => r.host) };
     }));
     return c.json({
-      fleetiq: { build: process.env.BUILD_SHA ?? "dev", version: config.stackVersion || null, consoleUrl: consoleUrl(c), authMode: config.authMode, appDomain: config.appDomain || null },
+      fleetiq: { build: process.env.BUILD_SHA ?? "dev", version: config.stackVersion || null, consoleUrl: consoleUrl(c), authMode: config.authMode, appDomain: config.appDomain || null, previewDomain: config.previewDomain || config.appDomain || null },
       bucket: { url: config.bucket, endpoint: config.s3Endpoint || "aws" },
       edge: { url: config.edgeUrl || null }, builder: { image: config.builderImage, memoryMb: config.builderMemoryMb, timeoutMin: config.buildTimeoutMs / 60_000, githubToken: !!config.githubToken },
       nodeImage: config.nodeImage, apps, containers: containers.map((x) => ({ name: x.name, state: x.state, app: x.app ?? x.project })),
@@ -233,9 +248,31 @@ export function automationRoutes(api: Hono) {
     repo.writeAudit({ actor: actorOf(c), action: "app.remove", target: name, outcome: "ok", detail: `preview of ${app.name}; bucket data kept` });
     return c.json({ ok: true, removed: name });
   });
+  // CLI previews (kind "cli") and pull request previews (kind "pr"); ?all=1 adds closed PRs.
   api.get("/api/apps/:name/previews", (c) => {
     const { app, res } = requireApp(c); if (!app) return res;
-    return c.json(repo.listApps().filter((a) => (a.description ?? "").startsWith(`Preview of ${app.name}`)).map((a) => ({ app: a.name, url: repo.listRoutes().find((r) => r.app === a.name) ? `https://${repo.listRoutes().find((r) => r.app === a.name)!.host}` : null, createdAt: a.createdAt })));
+    return c.json(previewsOf(app.name, { all: c.req.query("all") === "1" }));
+  });
+  const prNumber = (c: Context) => { const n = Number(c.req.param("n")); return Number.isInteger(n) && n > 0 && n < 1e9 ? n : null; };
+  const previewFailure = (c: Context, e: unknown) => e instanceof PreviewError ? c.json({ error: e.message }, e.status as any) : failure(c, e);
+  api.post("/api/apps/:name/previews/:n/redeploy", async (c) => {
+    const { app, res } = requireApp(c); if (!app) return res;
+    const n = prNumber(c); if (!n) return c.json({ error: "the PR number is a positive integer" }, 400);
+    const src = repo.getSource(app.name); if (!src) return c.json({ error: "no Git source" }, 404);
+    try {
+      const r = await redeployPreview(app, src, n, actorOf(c));
+      repo.writeAudit({ actor: actorOf(c), action: "preview.redeploy", target: r.preview, outcome: "ok", detail: r.queued ? "queued behind a running build" : r.deployment ?? "" });
+      return c.json(r, 202);
+    } catch (e) { return previewFailure(c, e); }
+  });
+  api.delete("/api/apps/:name/previews/:n", async (c) => {
+    const { app, res } = requireApp(c); if (!app) return res;
+    const n = prNumber(c); if (!n) return c.json({ error: "the PR number is a positive integer" }, 400);
+    try {
+      const r = await closePreview(app.name, n, actorOf(c), `removed by ${actorOf(c)}`);
+      if (!r.removed && !repo.getPrPreview(r.preview)) return c.json({ error: `no preview for PR #${n} of ${app.name}` }, 404);
+      return c.json({ ok: true, ...r });
+    } catch (e) { return previewFailure(c, e); }
   });
 
   api.get("/api/nodes", async (c) => {
@@ -255,7 +292,7 @@ export function automationRoutes(api: Hono) {
 
 // GitHub push webhook: lives outside /api so it needs no session; the HMAC signature is the auth.
 export function hookRoutes(app: Hono) {
-  app.get("/hooks/github/:app", (c) => c.text(`This is FleetIQ's GitHub webhook for ${c.req.param("app")}. GitHub sends POST requests here; opening it in a browser does nothing.\nIn GitHub: Settings → Webhooks → this URL, content type application/json, the secret from the app's Source panel, just the push event.\n`, 405, { allow: "POST" }));
+  app.get("/hooks/github/:app", (c) => c.text(`This is FleetIQ's GitHub webhook for ${c.req.param("app")}. GitHub sends POST requests here; opening it in a browser does nothing.\nIn GitHub: Settings → Webhooks → this URL, content type application/json, the secret from the app's Source panel, the push and pull_request events.\n`, 405, { allow: "POST" }));
   app.post("/hooks/github/:app", async (c) => {
     const name = c.req.param("app");
     const a = repo.getApp(name); const src = repo.getSource(name);
@@ -267,13 +304,17 @@ export function hookRoutes(app: Hono) {
     }
     const event = c.req.header("x-github-event");
     if (event === "ping") return c.json({ ok: true, pong: true });
-    if (event !== "push") return c.json({ ok: true, ignored: `event ${event}` });
+    if (event !== "push" && event !== "pull_request") return c.json({ ok: true, ignored: `event ${event}` });
     // GitHub signs the raw body either way; the form content type wraps the JSON in payload=….
     let p: any;
     try {
       const raw = new TextDecoder().decode(body);
       p = JSON.parse((c.req.header("content-type") ?? "").includes("x-www-form-urlencoded") ? new URLSearchParams(raw).get("payload") ?? "" : raw);
     } catch { return c.json({ error: "bad payload: set the webhook's content type to application/json" }, 400); }
+    if (event === "pull_request") {
+      const r = await handlePullRequestEvent(a, src, p);
+      return c.json(r.body, r.status);
+    }
     if (p.ref !== `refs/heads/${src.ref}`) return c.json({ ok: true, ignored: `push to ${p.ref}, watching refs/heads/${src.ref}` });
     if (!src.autoDeploy) return c.json({ ok: true, ignored: "deploy on push is off for this application" });
     const sha = String(p.after ?? "");

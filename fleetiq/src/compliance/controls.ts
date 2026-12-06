@@ -4,6 +4,7 @@ import { config } from "../config";
 import { getDb } from "../db/runtime";
 import { apiTokens, audit, deployments, moverRuns, scans, waivers } from "../db/schema";
 import * as repo from "../lib/repo";
+import { isPreviewApp } from "../lib/previews";
 import * as mrepo from "../mover/repo";
 import * as trepo from "../cloudflare/repo";
 import { getPolicy, getPolicyMeta } from "./policy";
@@ -119,8 +120,8 @@ export function controls(postures = appPostures()): Control[] {
   });
 
   // A1.2 — backups
-  // Previews are throwaway copies (fleetiq deploy): they don't need backups.
-  const previews = new Set(repo.listApps().filter((a) => (a.description ?? "").startsWith("Preview of ")).map((a) => a.name));
+  // Previews are throwaway copies (fleetiq deploy, pull request previews): they don't need backups.
+  const previews = new Set(repo.listApps().filter(isPreviewApp).map((a) => a.name));
   const noBackup = live.filter((p) => !p.backupJobs && !previews.has(p.app));
   const staleBackup = live.filter((p) => p.backupJobs && (p.lastBackup ?? 0) < t - 7 * DAY);
   out.push({

@@ -171,7 +171,7 @@ test("GitHub write side: webhook created then updated, statuses reported, form p
     const src = { repo: "o/r", token: "ghp_good" };
     expect((await ensureWebhook(src, "https://c/hooks/github/a", "s1")).action).toBe("created");
     expect((await ensureWebhook(src, "https://c/hooks/github/a", "s2")).action).toBe("updated");
-    expect(hooks).toHaveLength(1); expect(hooks[0].config).toMatchObject({ content_type: "json", secret: "s2" }); expect(hooks[0].events).toEqual(["push"]);
+    expect(hooks).toHaveLength(1); expect(hooks[0].config).toMatchObject({ content_type: "json", secret: "s2" }); expect(hooks[0].events).toEqual(["push", "pull_request"]);
     await expect(ensureWebhook({ repo: "o/r", token: "bad" }, "u", "s")).rejects.toThrow("Webhooks: read and write");
     const sha = "a".repeat(40);
     expect(await commitStatus(src, sha, "success", "notes is live", "https://c/app?name=notes", "fleetiq/notes")).toContain("marked aaaaaaa success");

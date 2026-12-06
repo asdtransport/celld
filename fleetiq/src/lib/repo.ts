@@ -1,6 +1,6 @@
 import { desc, eq } from "drizzle-orm";
 import { getDb } from "../db/runtime";
-import { appSecrets, type ApiToken, type App, type AppSource, type Deployment, type Route, apiTokens, appSources, apps, audit, deployments, routes } from "../db/schema";
+import { appSecrets, type ApiToken, type App, type AppSource, type Deployment, type Route, type PrPreview, apiTokens, prPreviews, appSources, apps, audit, deployments, routes } from "../db/schema";
 // Synchronous, driver-blind repo (house rule).
 
 export const listApps = (): App[] => getDb().select().from(apps).orderBy(apps.name).all();
@@ -47,11 +47,24 @@ export const touchToken = (id: string) => getDb().update(apiTokens).set({ lastUs
 
 // ---- Git sources ----
 export const getSource = (app: string): AppSource | undefined => getDb().select().from(appSources).where(eq(appSources.app, app)).get();
-export const putSource = (s: Omit<AppSource, "updatedAt" | "lastCommit"> & { lastCommit?: string | null }) =>
-  getDb().insert(appSources).values({ ...s, updatedAt: Math.floor(Date.now() / 1000) })
-    .onConflictDoUpdate({ target: appSources.app, set: { repo: s.repo, ref: s.ref, path: s.path, token: s.token, autoDeploy: s.autoDeploy, webhookSecret: s.webhookSecret, checks: s.checks, updatedAt: Math.floor(Date.now() / 1000) } }).run();
+type PreviewFields = "previews" | "previewDomain" | "previewNodes" | "previewForks";
+export const putSource = (s: Omit<AppSource, "updatedAt" | "lastCommit" | PreviewFields> & Partial<Pick<AppSource, PreviewFields>> & { lastCommit?: string | null }) => {
+  const pv = { previews: s.previews ?? 0, previewDomain: s.previewDomain ?? null, previewNodes: s.previewNodes ?? 1, previewForks: s.previewForks ?? 0 };
+  return getDb().insert(appSources).values({ ...s, ...pv, updatedAt: Math.floor(Date.now() / 1000) })
+    .onConflictDoUpdate({ target: appSources.app, set: { repo: s.repo, ref: s.ref, path: s.path, token: s.token, autoDeploy: s.autoDeploy, webhookSecret: s.webhookSecret, checks: s.checks, ...pv, updatedAt: Math.floor(Date.now() / 1000) } }).run();
+};
 export const setSourceCommit = (app: string, commit: string) => getDb().update(appSources).set({ lastCommit: commit }).where(eq(appSources.app, app)).run();
 export const deleteSource = (app: string) => getDb().delete(appSources).where(eq(appSources.app, app)).run();
+
+// ---- Pull request previews ----
+export const getPrPreview = (app: string): PrPreview | undefined => getDb().select().from(prPreviews).where(eq(prPreviews.app, app)).get();
+export const listPrPreviews = (parent?: string): PrPreview[] =>
+  (parent ? getDb().select().from(prPreviews).where(eq(prPreviews.parent, parent)) : getDb().select().from(prPreviews)).orderBy(desc(prPreviews.pr)).all();
+export const putPrPreview = (p: Omit<PrPreview, "createdAt" | "updatedAt">) =>
+  getDb().insert(prPreviews).values({ ...p, updatedAt: Math.floor(Date.now() / 1000) })
+    .onConflictDoUpdate({ target: prPreviews.app, set: { ...p, updatedAt: Math.floor(Date.now() / 1000) } }).run();
+export const updatePrPreview = (app: string, patch: Partial<Omit<PrPreview, "app" | "createdAt">>) =>
+  getDb().update(prPreviews).set({ ...patch, updatedAt: Math.floor(Date.now() / 1000) }).where(eq(prPreviews.app, app)).run();
 
 // ---- per-app migrate secret (created on first use, never returned by the API) ----
 export function migrateToken(app: string): string {

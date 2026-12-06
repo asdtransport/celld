@@ -19,6 +19,9 @@ description: Endpoints behind the console. All need a viewer token; non-GET need
 | GET/POST | `/api/apps/:name/d1/:db/migrations` | list / apply |
 | GET/POST | `/api/apps/:name/queues/:q[/:action]` | info + peek / pause, resume, purge, redrive |
 | GET/POST/DELETE | `/api/apps/:name/r2/:bucket` | list / upload (multipart `file`, `key`) / delete `?key=` |
+| GET | `/api/apps/:name/previews` | PR and CLI previews (`?all=1` adds closed PRs); see [PR previews](/previews/) |
+| POST | `/api/apps/:name/previews/:n/redeploy` | rebuild PR `n`'s preview from its current head |
+| DELETE | `/api/apps/:name/previews/:n` | remove PR `n`'s preview |
 | GET/PUT/DELETE | `/api/routes` | routes + upstream health / upsert `{host, app}` / remove `?host=` |
 | GET/POST/DELETE | `/api/tunnels[/:name]` | frpc status + frps info / add / remove |
 | GET/POST | `/api/containers[/:id/:action]` | stack containers / start, stop, restart |

@@ -76,8 +76,31 @@ export const appSources = sqliteTable("app_sources", {
   checks: integer("checks").notNull().default(1), // run type check + tests during the build
   lastCommit: text("last_commit"),
   updatedAt: integer("updated_at").notNull().default(sql`(unixepoch())`),
+  // Pull request previews: each open PR gets its own app <app>-pr-<n> at <app>-pr-<n>.<previewDomain>.
+  previews: integer("previews").notNull().default(0),
+  previewDomain: text("preview_domain"),         // null = PREVIEW_DOMAIN, else APP_DOMAIN
+  previewNodes: integer("preview_nodes").notNull().default(1),
+  previewForks: integer("preview_forks").notNull().default(0), // build PRs from forks (runs outside code on this server)
 });
 export type AppSource = typeof appSources.$inferSelect;
+
+// One row per pull request preview (kept after close so a reopen reuses the PR comment).
+export const prPreviews = sqliteTable("pr_previews", {
+  app: text("app").primaryKey(),                 // the preview app: <parent>-pr-<n>
+  parent: text("parent").notNull(),
+  pr: integer("pr").notNull(),
+  headSha: text("head_sha"),
+  headRef: text("head_ref"),
+  title: text("title"),
+  author: text("author"),
+  commentId: integer("comment_id"),              // the single FleetIQ comment on the PR
+  status: text("status").notNull(),              // building | ready | failed | closed
+  deployment: text("deployment"),
+  host: text("host"),
+  createdAt: integer("created_at").notNull().default(sql`(unixepoch())`),
+  updatedAt: integer("updated_at").notNull().default(sql`(unixepoch())`),
+});
+export type PrPreview = typeof prPreviews.$inferSelect;
 
 // ---- Data mover ----
 // A place data lives (provider + settings incl. secrets, which the API never returns).

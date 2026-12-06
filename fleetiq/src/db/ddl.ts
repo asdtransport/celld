@@ -13,6 +13,8 @@ const tables: string[] = [
   `CREATE TABLE IF NOT EXISTS targets (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, provider TEXT NOT NULL, config TEXT NOT NULL, created_by TEXT, created_at INTEGER NOT NULL DEFAULT (unixepoch()));`,
   `CREATE TABLE IF NOT EXISTS app_targets (app TEXT NOT NULL, target TEXT NOT NULL, worker_name TEXT NOT NULL, hostname TEXT, access INTEGER NOT NULL DEFAULT 1, allow TEXT, health_path TEXT NOT NULL DEFAULT '/api/health', resources TEXT, access_aud TEXT, url TEXT, last_version TEXT, last_deploy_at INTEGER, updated_at INTEGER NOT NULL DEFAULT (unixepoch()), PRIMARY KEY (app, target));`,
   `CREATE TABLE IF NOT EXISTS app_secrets (app TEXT PRIMARY KEY, migrate_token TEXT NOT NULL, created_at INTEGER NOT NULL DEFAULT (unixepoch()));`,
+  `CREATE TABLE IF NOT EXISTS pr_previews (app TEXT PRIMARY KEY, parent TEXT NOT NULL, pr INTEGER NOT NULL, head_sha TEXT, head_ref TEXT, title TEXT, author TEXT, comment_id INTEGER, status TEXT NOT NULL, deployment TEXT, host TEXT, created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch()));`,
+  `CREATE INDEX IF NOT EXISTS pr_previews_parent ON pr_previews(parent, pr);`,
   // ---- compliance ----
   `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT, updated_at INTEGER NOT NULL DEFAULT (unixepoch()));`,
   `CREATE TABLE IF NOT EXISTS scans (id TEXT PRIMARY KEY, app TEXT NOT NULL, deployment TEXT, version TEXT, trigger TEXT NOT NULL, source TEXT, source_kind TEXT, commit_sha TEXT, status TEXT NOT NULL, summary TEXT, findings TEXT, sbom TEXT, gate TEXT, actor TEXT, created_at INTEGER NOT NULL DEFAULT (unixepoch()));`,
@@ -28,6 +30,10 @@ export const DDL = tables.join("\n");
 export const COLUMNS: [table: string, column: string, decl: string][] = [
   ["mover_jobs", "bw_limit_mbps", "INTEGER"],
   ["mover_jobs", "max_delete_pct", "INTEGER NOT NULL DEFAULT 50"],
+  ["app_sources", "previews", "INTEGER NOT NULL DEFAULT 0"],
+  ["app_sources", "preview_domain", "TEXT"],
+  ["app_sources", "preview_nodes", "INTEGER NOT NULL DEFAULT 1"],
+  ["app_sources", "preview_forks", "INTEGER NOT NULL DEFAULT 0"],
 ];
 export function applySchema(db: { exec(sql: string): void; query(sql: string): { all(): unknown[] } }) {
   db.exec(DDL);

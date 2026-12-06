@@ -10,6 +10,7 @@ export default defineConfig({
         { label: "API Reference", link: "/api/" },
         { label: "Architecture", link: "/architecture/" },
         { label: "Runbook", link: "/runbook/" },
+        { label: "PR previews", link: "/previews/" },
       ],
     }),
   ],

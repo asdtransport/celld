@@ -5,6 +5,7 @@ import { isGithubRepo } from "./source";
 // The write side of GitHub: register FleetIQ's webhook on the repo and report each build back as a
 // commit status (the check mark next to a commit). Needs a token with Webhooks: read/write and
 // Commit statuses: read/write on the repo (fine-grained), or admin:repo_hook + repo:status (classic).
+// Pull request previews also comment on the PR: Pull requests (or Issues): read/write.
 
 export class GithubError extends Error { constructor(m: string, public status = 502) { super(m); } }
 const tokenOf = (src: Pick<AppSource, "token">) => src.token || config.githubToken || null;
@@ -23,7 +24,10 @@ async function gh<T = any>(src: Pick<AppSource, "repo" | "token">, method: strin
 const why = (r: { status: number; data: any }, need: string) =>
   r.status === 404 || r.status === 403 ? `GitHub refused (HTTP ${r.status}); the token needs ${need} on this repo` : `GitHub HTTP ${r.status}: ${r.data?.message ?? ""}`;
 
-// Create the webhook, or bring an existing one for this URL in line (secret, JSON, push only, active).
+// Events FleetIQ's webhook listens to: push (deploy on push) and pull_request (PR previews).
+export const WEBHOOK_EVENTS = ["push", "pull_request"];
+
+// Create the webhook, or bring an existing one for this URL in line (secret, JSON, events, active).
 export async function ensureWebhook(src: Pick<AppSource, "repo" | "token">, url: string, secret: string): Promise<{ id: number; action: "created" | "updated" }> {
   if (!isGithubRepo(src.repo)) throw new GithubError("webhooks need a GitHub repo (owner/name)", 400);
   const cfg = { url, content_type: "json", secret, insecure_ssl: "0" };
@@ -31,11 +35,11 @@ export async function ensureWebhook(src: Pick<AppSource, "repo" | "token">, url:
   if (!list.ok) throw new GithubError(why(list, "Webhooks: read and write"), list.status === 404 || list.status === 403 ? 403 : 502);
   const found = (list.data ?? []).find((h) => h.config?.url === url);
   if (found) {
-    const r = await gh(src, "PATCH", `/hooks/${found.id}`, { config: cfg, events: ["push"], active: true });
+    const r = await gh(src, "PATCH", `/hooks/${found.id}`, { config: cfg, events: WEBHOOK_EVENTS, active: true });
     if (!r.ok) throw new GithubError(why(r, "Webhooks: read and write"));
     return { id: found.id, action: "updated" };
   }
-  const r = await gh<any>(src, "POST", "/hooks", { name: "web", config: cfg, events: ["push"], active: true });
+  const r = await gh<any>(src, "POST", "/hooks", { name: "web", config: cfg, events: WEBHOOK_EVENTS, active: true });
   if (!r.ok) throw new GithubError(why(r, "Webhooks: read and write"));
   return { id: r.data.id, action: "created" };
 }
@@ -65,4 +69,38 @@ export async function commitStatus(src: Pick<AppSource, "repo" | "token">, sha: 
     const r = await gh(src, "POST", `/statuses/${sha}`, { state, description: description.slice(0, 140), target_url: targetUrl || undefined, context });
     return r.ok ? `GitHub: marked ${sha.slice(0, 7)} ${state}` : `GitHub status not reported: ${why(r, "Commit statuses: read and write")}`;
   } catch (e: any) { return `GitHub status not reported: ${e.message}`; }
+}
+
+// ---- Pull request previews ----
+// The comment carries a hidden marker so FleetIQ finds its own comment again even if it lost the id.
+export const commentMarker = (preview: string) => `<!-- fleetiq-preview:${preview} -->`;
+
+// Create or update FleetIQ's single comment on a PR. Returns the comment id (null if GitHub refused).
+export async function upsertPrComment(src: Pick<AppSource, "repo" | "token">, pr: number, preview: string, commentId: number | null, body: string): Promise<{ id: number | null; error?: string }> {
+  if (!isGithubRepo(src.repo)) return { id: null, error: "not a GitHub repo" };
+  if (!tokenOf(src)) return { id: null, error: "no GitHub token on the source" };
+  const text = `${commentMarker(preview)}\n${body}`;
+  try {
+    if (commentId) {
+      const r = await gh(src, "PATCH", `/issues/comments/${commentId}`, { body: text });
+      if (r.ok) return { id: commentId };
+      if (r.status !== 404) return { id: commentId, error: why(r, "Pull requests: read and write") };
+      // Deleted on GitHub: fall through and look for (or post) a fresh one.
+    }
+    const list = await gh<any[]>(src, "GET", `/issues/${pr}/comments?per_page=100`);
+    const mine = list.ok ? (list.data ?? []).find((c) => typeof c?.body === "string" && c.body.includes(commentMarker(preview))) : null;
+    if (mine) {
+      const r = await gh(src, "PATCH", `/issues/comments/${mine.id}`, { body: text });
+      return r.ok ? { id: mine.id } : { id: mine.id, error: why(r, "Pull requests: read and write") };
+    }
+    const r = await gh<any>(src, "POST", `/issues/${pr}/comments`, { body: text });
+    return r.ok ? { id: r.data.id } : { id: null, error: why(r, "Pull requests: read and write") };
+  } catch (e: any) { return { id: commentId, error: e.message }; }
+}
+
+// The PR as GitHub sees it now (head commit and state), for a manual redeploy.
+export async function getPull(src: Pick<AppSource, "repo" | "token">, pr: number) {
+  if (!isGithubRepo(src.repo) || !tokenOf(src)) return null;
+  const r = await gh<any>(src, "GET", `/pulls/${pr}`).catch(() => null);
+  return r?.ok ? r.data : null;
 }
