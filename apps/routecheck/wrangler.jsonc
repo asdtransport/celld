@@ -1,0 +1,7 @@
+// routecheck — throwaway app for the Wave 0.9 public-route test. Plain Worker, no dependencies. Safe to delete.
+{
+  "name": "routecheck",
+  "main": "worker.js",
+  "compatibility_date": "2026-06-01",
+  "vars": { "RUNTIME": "celld", "VERSION": "0.1.0" }
+}
