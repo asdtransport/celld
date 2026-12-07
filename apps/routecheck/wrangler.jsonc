@@ -3,5 +3,5 @@
   "name": "routecheck",
   "main": "worker.js",
   "compatibility_date": "2026-06-01",
-  "vars": { "RUNTIME": "celld", "VERSION": "0.1.0" }
+  "vars": { "RUNTIME": "celld", "VERSION": "0.1.1" }
 }
