@@ -7,12 +7,13 @@ import { type Env, sha256, names } from "./env";
 import type { Entry } from "./ticket";
 import type { Fact } from "./client";
 
+import { mountMcp } from "./mcp";
 export { TicketMemory } from "./ticket";
 export { ClientMemory } from "./client";
 export { AgentRun } from "./run";
 export { DispatchInbox } from "./inbox";
 
-const BUILD = "2026-12-21.1";
+const BUILD = "2026-12-21.2";
 type H = { Bindings: Env; Variables: { tenant: string; keyName: string } };
 const app = new Hono<H>();
 const ID = /^[\w.@:-]{1,128}$/;
@@ -20,15 +21,17 @@ const ID = /^[\w.@:-]{1,128}$/;
 app.get("/", c => c.json({ service: "agentmem", build: BUILD, docs: "see README — /v1/tickets, /v1/clients, /v1/runs, /v1/dispatch, /v1/context" }));
 app.get("/health", c => c.json({ ok: true, service: "agentmem", build: BUILD }));
 
-app.use("/v1/*", async (c, next) => {
+const auth = async (c: any, next: any) => {
   const k = (c.req.header("authorization") ?? "").replace(/^Bearer\s+/i, "");
   if (!k.startsWith("am_")) return c.json({ error: "Authorization: Bearer am_… required" }, 401);
-  const rec = await c.env.KEYS.get<{ tenant: string; name: string }>(`key:${await sha256(k)}`, { type: "json", cacheTtl: 60 });
+  const rec = await (c.env as Env).KEYS.get<{ tenant: string; name: string }>(`key:${await sha256(k)}`, { type: "json", cacheTtl: 60 });
   if (!rec) return c.json({ error: "invalid key" }, 401);
   c.set("tenant", rec.tenant); c.set("keyName", rec.name);
-  for (const [, v] of Object.entries(c.req.param() as Record<string, string>)) if (v && !ID.test(v)) return c.json({ error: "bad id" }, 400);
+  for (const [, v] of Object.entries((c.req.param() ?? {}) as Record<string, string>)) if (v && !ID.test(v)) return c.json({ error: "bad id" }, 400);
   await next();
-});
+};
+app.use("/v1/*", auth);
+app.use("/mcp", auth);
 
 const body = async (c: any) => (await c.req.json().catch(() => null)) ?? {};
 const send = (c: any, r: any) => (r && r.ok === false ? c.json({ error: r.error }, r.status ?? 400) : c.json(r));
@@ -111,5 +114,7 @@ app.get("/v1/context", async c => {
   }
   return c.json({ client, ticket, prompt: lines.join("\n") });
 });
+
+mountMcp(app, BUILD);
 
 export default app;
