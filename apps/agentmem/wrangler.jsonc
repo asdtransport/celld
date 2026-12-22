@@ -1,0 +1,22 @@
+// agentmem — durable memory for agents: one Durable Object per ticket, per client, per agent run.
+// Same code as the Cloudflare deployment (agentmem.derekethandavis.com); celld-only config.
+{
+  "name": "agentmem",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-06-01",
+  "durable_objects": { "bindings": [
+    { "name": "TICKET", "class_name": "TicketMemory" },
+    { "name": "CLIENT", "class_name": "ClientMemory" },
+    { "name": "RUN", "class_name": "AgentRun" },
+    { "name": "INBOX", "class_name": "DispatchInbox" } ] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TicketMemory", "ClientMemory", "AgentRun", "DispatchInbox"] }],
+  "kv_namespaces": [{ "binding": "KEYS", "id": "agentmem-keys" }],
+  "vars": {
+    "RUNTIME": "celld",
+    "TICKET_IDLE_SECONDS": "7776000",
+    "CLIENT_IDLE_SECONDS": "31536000",
+    "CLIENT_CHECK_SECONDS": "60",
+    "TICKET_RPS": "30",
+    "MAX_DISPATCHES": "3"
+  }
+}
